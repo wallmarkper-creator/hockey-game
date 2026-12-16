@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Stickhandling rush</title>
+<style>
+:root{--bg:#0b1624;--ink:#f2f6fa;--ice:#cfe6f5;--red:#e63946;--gold:#ffc63d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#cam{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px;width:22vw;max-width:220px;border-radius:10px;border:2px solid rgba(255,255,255,.6);display:none;transform:translateZ(0)}
+#cam.on{display:block}
+.panel{position:fixed;inset:0;display:grid;place-items:center;background:rgba(11,22,36,.86);padding:24px;text-align:center}
+.panel[hidden]{display:none}
+.card{max-width:640px}
+h1{font-size:clamp(34px,6vw,56px);line-height:1.05;margin:0 0 10px;letter-spacing:-.01em}
+.card p{color:#c3d2df;margin:0 0 14px}
+ol{text-align:left;margin:0 auto 18px;max-width:30em;color:#dbe6ef;padding-left:1.3em}
+li{margin:4px 0}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+button,a.btn{font:inherit;font-size:17px;min-height:48px;padding:0 20px;border-radius:12px;border:0;background:var(--ice);color:#0b1624;font-weight:700;text-decoration:none;display:inline-flex;align-items:center}
+button.go{background:var(--red);color:#fff}
+button:focus-visible,a:focus-visible{outline:3px solid var(--gold)}
+#msg{color:#ffb4b4;min-height:1.4em}
+#tbar{position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));display:flex;gap:8px}
+#tbar button{min-height:40px;font-size:14px;padding:0 12px;background:rgba(207,230,245,.85)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<video id="v" playsinline muted style="position:fixed;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+<canvas id="cam"></canvas>
+<div id="tbar"><button id="pause">Pause</button><button id="camBtn">Camera view</button></div>
+
+<div class="panel" id="startP">
+  <div class="card">
+    <h1>Stickhandling rush</h1>
+    <p>Stickhandle the puck on your whiteboard to dodge defenders and grab gold pucks. Move left and right to switch lanes, and push forward or pull back to reach coins.</p>
+    <ol>
+      <li>Put the phone on its stand, back camera looking at the board, and turn the phone sideways.</li>
+      <li>Open Control Center, tap <b>Screen Mirroring</b> and choose your Apple TV or Samsung TV.</li>
+      <li>Tap <b>Play with camera</b>. The game starts when it sees the puck.</li>
+    </ol>
+    <div class="row">
+      <button class="go" id="playCam">Play with camera</button>
+      <button id="playTouch">Play with finger</button>
+      <a class="btn" href="tracking.html">Set play area</a>
+    </div>
+    <p id="msg"></p>
+    <p id="areaNote"></p>
+  </div>
+</div>
+
+<div class="panel" id="overP" hidden>
+  <div class="card">
+    <h1 id="overT">Checked!</h1>
+    <p id="overS"></p>
+    <p>Hold the puck in the middle lane to go again, or tap the button.</p>
+    <div class="row"><button class="go" id="again">Play again</button><button id="menu">Menu</button></div>
+  </div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d');
+let Wd=0,Ht=0;
+function resize(){const d=devicePixelRatio||1;Wd=innerWidth;Ht=innerHeight;cv.width=Wd*d;cv.height=Ht*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);resize();
+
+/* ---------- puck tracking (same method as the tracking test page) ---------- */
+const TW=160,TH=120,N=TW*TH;
+const v=$('v'),work=document.createElement('canvas');work.width=TW;work.height=TH;
+const wctx=work.getContext('2d',{willReadFrequently:true});
+const labels=new Uint16Array(N),stack=new Int32Array(N),mask=new Uint8Array(N),inside=new Uint8Array(N).fill(1);
+let Hm=null,tLast=null,tSmooth=null,camOn=false,seen=0;
+const input={u:.5,v:.5,ok:false};
+function solveH(src,dst){
+  const A=[],b=[];
+  for(let i=0;i<4;i++){const[x,y]=src[i],[u,w]=dst[i];A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-w*x,-w*y]);b.push(w)}
+  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+    [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
+    for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<8;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}}
+  return b.map((x,i)=>x/A[i][i]);
+}
+function toBoard(x,y){const h=Hm,d=h[6]*x+h[7]*y+1;return{u:(h[0]*x+h[1]*y+h[2])/d,v:(h[3]*x+h[4]*y+h[5])/d}}
+try{
+  const c=JSON.parse(localStorage.getItem('hockey.corners'));
+  if(c&&c.length===4){
+    Hm=solveH(c.map(p=>[p[0]*TW,p[1]*TH]),[[0,0],[1,0],[1,1],[0,1]]);
+    for(let p=0;p<N;p++){const b=toBoard(p%TW+.5,((p/TW)|0)+.5);inside[p]=b.u>-.03&&b.u<1.03&&b.v>-.03&&b.v<1.03?1:0}
+  }
+}catch(e){}
+$('areaNote').textContent=Hm?'Play area is set on this phone.':'Tip: set the play area first so the camera ignores everything outside the board.';
+
+function track(){
+  if(v.readyState<2)return;
+  wctx.drawImage(v,0,0,TW,TH);
+  const d=wctx.getImageData(0,0,TW,TH).data;
+  let sum=0,cnt=0;for(let i=0,p=0;p<N;i+=4,p++)if(inside[p]){sum+=d[i]+d[i+1]+d[i+2];cnt++}
+  const thr=sum/(cnt*3||1)*0.4;
+  for(let i=0,p=0;p<N;i+=4,p++)mask[p]=inside[p]&&(d[i]+d[i+1]+d[i+2])/3<thr?1:0;
+  labels.fill(0);let best=null,bs=-1e9,lab=0;
+  for(let p=0;p<N;p++){
+    if(!mask[p]||labels[p])continue;
+    lab++;let sp=0,n=0,sx=0,sy=0,x0=TW,x1=0,y0=TH,y1=0;stack[sp++]=p;labels[p]=lab;
+    while(sp){const q=stack[--sp],x=q%TW,y=(q/TW)|0;n++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      if(x>0&&mask[q-1]&&!labels[q-1]){labels[q-1]=lab;stack[sp++]=q-1}
+      if(x<TW-1&&mask[q+1]&&!labels[q+1]){labels[q+1]=lab;stack[sp++]=q+1}
+      if(y>0&&mask[q-TW]&&!labels[q-TW]){labels[q-TW]=lab;stack[sp++]=q-TW}
+      if(y<TH-1&&mask[q+TW]&&!labels[q+TW]){labels[q+TW]=lab;stack[sp++]=q+TW}}
+    if(n<6||n>N*.15)continue;
+    const bw=x1-x0+1,bh=y1-y0+1,fill=n/(bw*bh),asp=Math.min(bw,bh)/Math.max(bw,bh),cx=sx/n+.5,cy=sy/n+.5;
+    let s=asp*2+(1-Math.abs(fill-.78))*2+Math.min(n,200)/200;
+    if(tLast)s-=Math.hypot(cx-tLast.x,cy-tLast.y)/40;
+    if(s>bs){bs=s;best={x:cx,y:cy}}
+  }
+  if(best){
+    tLast=best;tSmooth=tSmooth?{x:tSmooth.x*.4+best.x*.6,y:tSmooth.y*.4+best.y*.6}:best;
+    const b=Hm?toBoard(tSmooth.x,tSmooth.y):{u:tSmooth.x/TW,v:tSmooth.y/TH};
+    input.u=Math.min(1,Math.max(0,b.u));input.v=Math.min(1,Math.max(0,b.v));input.ok=true;seen=performance.now();
+  }else if(performance.now()-seen>400)input.ok=false;
+  if($('cam').classList.contains('on')){
+    const cc=$('cam'),x=cc.getContext('2d');cc.width=TW*2;cc.height=TH*2;x.drawImage(work,0,0,TW*2,TH*2);
+    if(best){x.strokeStyle='#e63946';x.lineWidth=4;x.beginPath();x.arc(tSmooth.x*2,tSmooth.y*2,12,0,7);x.stroke()}
+  }
+}
+
+/* finger and keyboard control for playing without the camera */
+cv.addEventListener('pointerdown',pt);cv.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')pt(e)});
+function pt(e){if(camOn)return;input.u=e.clientX/Wd;input.v=Math.min(1,Math.max(0,(e.clientY/Ht-.45)/.5));input.ok=true}
+addEventListener('keydown',e=>{if(camOn)return;input.ok=true;
+  if(e.key==='ArrowLeft')input.u=Math.max(1/6,input.u-1/3);if(e.key==='ArrowRight')input.u=Math.min(5/6,input.u+1/3);
+  if(e.key==='ArrowUp')input.v=Math.max(0,input.v-.5);if(e.key==='ArrowDown')input.v=Math.min(1,input.v+.5)});
+
+/* ---------- sound ---------- */
+let ac=null;
+function beep(f,t,type='square',vol=.08){if(!ac)return;const o=ac.createOscillator(),gn=ac.createGain();o.type=type;o.frequency.value=f;gn.gain.setValueAtTime(vol,ac.currentTime);gn.gain.exponentialRampToValueAtTime(.001,ac.currentTime+t);o.connect(gn).connect(ac.destination);o.start();o.stop(ac.currentTime+t)}
+
+/* ---------- game ---------- */
+// world: x from -1 (left boards) to 1 (right boards), z = distance ahead (0 = player, 1 = horizon)
+const LANES=[-2/3,0,2/3];
+let state='menu',objs=[],speed=.32,dist=0,coins=0,spawnT,px=0,pz=.05,t=0,stripe=0,hitFlash=0,paused=false,restartHold=0,shake=0;
+let overAt=0,best=0;try{best=+localStorage.getItem('hockey.best')||0}catch(e){}
+
+function reset(){objs=[];speed=.32;dist=0;coins=0;spawnT=.6;t=0;hitFlash=0;state='play';$('overP').hidden=true;beep(660,.12);beep(990,.18)}
+function spawn(){
+  const free=Math.floor(Math.random()*3),block=Math.random()<.35+Math.min(.4,dist/3000)?2:1;
+  const lanes=[0,1,2].filter(l=>l!==free).sort(()=>Math.random()-.5).slice(0,block);
+  for(const l of lanes)objs.push({k:Math.random()<.7?'def':'cone',x:LANES[l],z:1.05,c:['#2f80ed','#2bb673','#8e44ad','#f2994a'][Math.floor(Math.random()*4)],n:2+Math.floor(Math.random()*97)});
+  // gold pucks in the free lane, some far forward on the board so you have to reach
+  if(Math.random()<.7){const reach=Math.random()<.5;for(let i=0;i<3;i++)objs.push({k:'coin',x:LANES[free],z:1.05+i*.06,hi:reach})}
+}
+function P(x,z){ // world to screen
+  const hz=Ht*.12,s=1/(1+z*6),y=hz+(Ht*1.02-hz)*s,half=Wd*.62*s;
+  return{x:Wd/2+x*half,y,s,half};
+}
+function update(dt){
+  t+=dt;
+  // puck follows the stick: left/right sets the lane position, forward/back moves it up the ice
+  const tx=(input.u-.5)*2*.95,tz=.015+(1-input.v)*.09;
+  px+=(tx-px)*Math.min(1,dt*18);pz+=(tz-pz)*Math.min(1,dt*18);
+  if(state==='over'){
+    if(camOn&&input.ok&&Math.abs(input.u-.5)<.15&&performance.now()-overAt>2000){restartHold+=dt;if(restartHold>1.5)reset()}else restartHold=0;
+    return;
+  }
+  if(state!=='play')return;
+  speed=Math.min(1.15,.32+t*.012);dist+=speed*dt*100;stripe=(stripe+speed*dt)%.25;
+  spawnT-=dt;if(spawnT<=0){spawn();spawnT=Math.max(.55,1.5-t*.02)/(speed/.32)*0.9}
+  for(const o of objs){o.z-=speed*dt;
+    if(o.dead||Math.abs(o.z-pz)>.025)continue;
+    if(o.k==='coin'){const okZ=o.hi?pz>.07:true;if(Math.abs(o.x-px)<.28&&okZ){o.dead=true;coins++;beep(1320,.08,'triangle',.1)}}
+    else if(Math.abs(o.x-px)<(o.k==='def'?.3:.22)){gameOver(o)}
+  }
+  objs=objs.filter(o=>o.z>-.1&&!o.dead);
+  if(hitFlash>0)hitFlash-=dt;
+}
+function gameOver(o){
+  state='over';overAt=performance.now();shake=.4;beep(140,.35,'sawtooth',.12);
+  const score=Math.round(dist)+coins*25;
+  if(score>best){best=score;try{localStorage.setItem('hockey.best',best)}catch(e){}}
+  $('overT').textContent=o.k==='def'?'Checked by a defender!':'Tripped on a cone!';
+  $('overS').textContent='Score '+score+' · '+Math.round(dist)+' m and '+coins+' gold pucks · Best '+best;
+  setTimeout(()=>{if(state==='over')$('overP').hidden=false},500);
+}
+
+/* ---------- drawing ---------- */
+function draw(){
+  g.save();
+  if(shake>0){g.translate((Math.random()-.5)*shake*30,(Math.random()-.5)*shake*30);shake=Math.max(0,shake-.016)}
+  // arena and crowd
+  const hz=P(0,1).y;
+  const sky=g.createLinearGradient(0,0,0,hz);sky.addColorStop(0,'#05101c');sky.addColorStop(1,'#1d3a57');
+  g.fillStyle=sky;g.fillRect(-20,-20,Wd+40,Ht+40);
+  for(let i=0;i<140;i++){const x=(i*97%Wd),y=hz*.4+(i*53%Math.max(1,hz*.5));g.fillStyle=['#3a556f','#2c4560','#e63946','#cfe6f5'][i%4];g.globalAlpha=.55;g.beginPath();g.arc(x,y,3+i%3,0,7);g.fill()}
+  g.globalAlpha=1;
+  // scoreboard lights
+  g.fillStyle='#0d2238';g.fillRect(Wd/2-90,hz*.12,180,hz*.26);g.fillStyle='#ffc63d';g.font=`700 ${Math.max(14,hz*.14)}px -apple-system,system-ui,sans-serif`;g.textAlign='center';g.textBaseline='middle';
+  g.fillText(String(Math.round(dist)).padStart(5,'0'),Wd/2,hz*.25);
+  // ice surface
+  const a=P(-1,1),b=P(1,1),c=P(1,-.05),d=P(-1,-.05);
+  // glass and far end boards
+  g.fillStyle='rgba(207,230,245,.12)';g.fillRect(0,hz-Ht*.09,Wd,Ht*.09);
+  g.fillStyle='#ffffff';g.fillRect(a.x,a.y-Ht*.025,b.x-a.x,Ht*.025);g.fillStyle='#ffc63d';g.fillRect(a.x,a.y-2,b.x-a.x,2);
+  const ice=g.createLinearGradient(0,hz,0,Ht);ice.addColorStop(0,'#bcd9ec');ice.addColorStop(1,'#f4fbff');
+  g.fillStyle=ice;g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.lineTo(c.x,c.y);g.lineTo(d.x,d.y);g.closePath();g.fill();
+  // boards with panels
+  for(const side of[-1,1]){
+    const t1=P(side,1),t2=P(side,-.05),h1=8*t1.s*7,h2=Ht*.09;
+    g.fillStyle='#ffffff';g.beginPath();g.moveTo(t1.x,t1.y);g.lineTo(t2.x,t2.y);g.lineTo(t2.x,t2.y-h2);g.lineTo(t1.x,t1.y-h1);g.closePath();g.fill();
+        for(let k=0;k<8;k++){const z0=((k*.25-stripe*1)%2+2)%2-.05,z1=z0+.12;if(z0>1)continue;
+      const q1=P(side,Math.min(1,z0)),q2=P(side,Math.min(1,z1));
+      g.fillStyle=['#e63946','#2f80ed','#ffc63d','#0b1624'][k%4];g.globalAlpha=.85;
+      g.beginPath();g.moveTo(q1.x,q1.y-q1.s*Ht*.02);g.lineTo(q2.x,q2.y-q2.s*Ht*.02);g.lineTo(q2.x,q2.y-q2.s*Ht*.07);g.lineTo(q1.x,q1.y-q1.s*Ht*.07);g.closePath();g.fill()}
+    g.globalAlpha=1;g.fillStyle='#ffc63d';g.beginPath();g.moveTo(t1.x,t1.y);g.lineTo(t2.x,t2.y);g.lineTo(t2.x,t2.y-4);g.lineTo(t1.x,t1.y-1);g.fill();
+  }
+  // lane lines
+  g.strokeStyle='rgba(47,128,237,.35)';g.lineWidth=2;g.setLineDash([10,14]);
+  for(const lx of[-1/3,1/3]){const p1=P(lx,1),p2=P(lx,-.05);g.beginPath();g.moveTo(p1.x,p1.y);g.lineTo(p2.x,p2.y);g.stroke()}
+  g.setLineDash([]);
+  // moving red and blue lines for speed
+  for(let k=0;k<5;k++){const z=k*.25-stripe;if(z<-.05||z>1)continue;const l=P(-1,z),r=P(1,z);
+    g.strokeStyle=k%2?'rgba(230,57,70,.75)':'rgba(47,128,237,.7)';g.lineWidth=Math.max(1,10*l.s);g.beginPath();g.moveTo(l.x,l.y);g.lineTo(r.x,r.y);g.stroke()}
+  // objects far to near
+  const list=[...objs,{k:'me',x:px,z:pz}].sort((p,q)=>q.z-p.z);
+  for(const o of list){if(o.z>1.02)continue;const p=P(o.x,Math.max(o.z,-.08)),u=p.half/3;
+    if(o.k==='def')drawDef(p.x,p.y,u,o.c,o.n);
+    else if(o.k==='cone')drawCone(p.x,p.y,u);
+    else if(o.k==='coin')drawCoin(p.x,p.y-(o.hi?0:0),u,o.hi);
+    else drawPuck(p.x,p.y,u);
+  }
+  g.restore();
+  // HUD
+  g.textAlign='left';g.textBaseline='top';g.fillStyle='#fff';g.font=`700 ${Math.max(18,Ht*.05)}px -apple-system,system-ui,sans-serif`;
+  const pad=Math.max(12,Wd*.02);
+  g.textAlign='right';g.fillText(Math.round(dist)+' m',Wd-pad,pad);
+  g.fillStyle='#ffc63d';g.fillText('● '+coins,Wd-pad,pad+Ht*.065);
+  g.fillStyle='rgba(255,255,255,.7)';g.font=`600 ${Math.max(13,Ht*.03)}px -apple-system,system-ui,sans-serif`;g.fillText('Best '+best,Wd-pad,pad+Ht*.13);
+  if(state==='wait'){
+    g.textAlign='center';g.fillStyle='#fff';g.font=`800 ${Math.max(26,Ht*.08)}px -apple-system,system-ui,sans-serif`;
+    g.fillText(input.ok?'Get ready…':'Put the puck on the board',Wd/2,Ht*.42);
+  }
+  if(camOn&&!input.ok&&state==='play'){g.textAlign='center';g.fillStyle='#ffb4b4';g.font=`700 ${Math.max(16,Ht*.04)}px -apple-system,system-ui,sans-serif`;g.fillText('Puck lost',Wd/2,Ht*.36)}
+  if(paused){g.fillStyle='rgba(11,22,36,.6)';g.fillRect(0,0,Wd,Ht);g.fillStyle='#fff';g.textAlign='center';g.font=`800 ${Math.max(30,Ht*.1)}px -apple-system,system-ui,sans-serif`;g.fillText('Paused',Wd/2,Ht*.45)}
+}
+function drawDef(x,y,u,col,num){
+  // a defender seen from the front: skates, legs, jersey, helmet, stick on the ice
+  g.fillStyle='rgba(0,0,0,.18)';g.beginPath();g.ellipse(x,y,u*.9,u*.18,0,0,7);g.fill();
+  g.strokeStyle='#5a3b1d';g.lineWidth=Math.max(2,u*.1);g.beginPath();g.moveTo(x+u*.4,y-u*1.3);g.lineTo(x+u*.95,y);g.lineTo(x+u*.5,y+u*.05);g.stroke();
+  g.fillStyle='#1d2733';g.fillRect(x-u*.4,y-u*.9,u*.3,u*.85);g.fillRect(x+u*.1,y-u*.9,u*.3,u*.85);
+  g.fillStyle='#111';g.fillRect(x-u*.48,y-u*.12,u*.42,u*.12);g.fillRect(x+u*.06,y-u*.12,u*.42,u*.12);
+  g.fillStyle=col;g.beginPath();g.roundRect(x-u*.62,y-u*2.05,u*1.24,u*1.2,u*.25);g.fill();
+  g.fillStyle='#fff';g.fillRect(x-u*.62,y-u*1.15,u*1.24,u*.12);
+  g.font=`800 ${u*.5}px -apple-system,system-ui,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(num,x,y-u*1.55);
+  g.fillStyle='#f1c9a5';g.beginPath();g.arc(x,y-u*2.35,u*.34,0,7);g.fill();
+  g.fillStyle=col;g.beginPath();g.arc(x,y-u*2.42,u*.37,Math.PI,0);g.fill();
+  g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=Math.max(1,u*.05);g.beginPath();g.moveTo(x-u*.3,y-u*2.28);g.lineTo(x+u*.3,y-u*2.28);g.stroke();
+}
+function drawCone(x,y,u){
+  g.fillStyle='rgba(0,0,0,.15)';g.beginPath();g.ellipse(x,y,u*.6,u*.14,0,0,7);g.fill();
+  g.fillStyle='#ff7a1a';g.beginPath();g.moveTo(x-u*.45,y);g.lineTo(x+u*.45,y);g.lineTo(x+u*.08,y-u*1.1);g.lineTo(x-u*.08,y-u*1.1);g.closePath();g.fill();
+  g.fillStyle='#fff';g.fillRect(x-u*.27,y-u*.6,u*.54,u*.14);
+  g.fillStyle='#d95f0e';g.fillRect(x-u*.55,y-u*.08,u*1.1,u*.1);
+}
+function drawCoin(x,y,u,hi){
+  const b=Math.sin(t*6+x*3)*u*.08;
+  g.fillStyle='rgba(0,0,0,.12)';g.beginPath();g.ellipse(x,y,u*.32,u*.09,0,0,7);g.fill();
+  g.fillStyle='#c98a00';g.beginPath();g.ellipse(x,y-u*.32+b,u*.32,u*.14,0,0,7);g.fill();
+  g.fillStyle='#ffc63d';g.beginPath();g.ellipse(x,y-u*.38+b,u*.32,u*.14,0,0,7);g.fill();
+  if(hi){g.strokeStyle='rgba(255,198,61,.6)';g.lineWidth=Math.max(1,u*.06);g.beginPath();g.ellipse(x,y-u*.38+b,u*.48,u*.24,0,0,7);g.stroke()}
+}
+function drawPuck(x,y,u){
+  g.fillStyle='rgba(47,128,237,.25)';g.beginPath();g.ellipse(x,y,u*.7,u*.22,0,0,7);g.fill();
+  g.fillStyle='#000';g.beginPath();g.ellipse(x,y-u*.1,u*.42,u*.16,0,0,7);g.fill();
+  g.fillRect(x-u*.42,y-u*.26,u*.84,u*.16);
+  g.fillStyle='#2a2a2a';g.beginPath();g.ellipse(x,y-u*.26,u*.42,u*.16,0,0,7);g.fill();
+  g.strokeStyle='#e63946';g.lineWidth=Math.max(2,u*.06);g.beginPath();g.ellipse(x,y-u*.1,u*.62,u*.26,0,0,7);g.stroke();
+}
+
+/* ---------- loop and controls ---------- */
+let prev=performance.now(),waitT=0;
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;
+  if(camOn)track();
+  if(!paused){
+    if(state==='wait'){if(input.ok){waitT+=dt;if(waitT>1.2)reset()}else waitT=0}
+    update(dt);
+  }
+  draw();
+}
+requestAnimationFrame(loop);
+
+async function start(withCam){
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  try{await navigator.wakeLock?.request('screen')}catch(e){}
+  if(withCam){
+    try{
+      const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}}});
+      v.srcObject=s;await v.play();camOn=true;input.ok=false;
+    }catch(e){$('msg').textContent='Camera did not start: '+e.message;return}
+  }else{camOn=false;input.ok=true}
+  $('startP').hidden=true;state='wait';waitT=0;objs=[];dist=0;coins=0;
+}
+$('playCam').onclick=()=>start(true);
+$('playTouch').onclick=()=>start(false);
+$('again').onclick=()=>reset();
+$('menu').onclick=()=>{state='menu';$('overP').hidden=true;$('startP').hidden=false};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
+$('camBtn').onclick=()=>$('cam').classList.toggle('on');
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){paused=true;$('pause').textContent='Resume'}});
+}
+</script>
+</body>
+</html>
