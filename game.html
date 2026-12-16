@@ -13,9 +13,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1
 #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #cam{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px;width:22vw;max-width:220px;border-radius:10px;border:2px solid rgba(255,255,255,.6);display:none;transform:translateZ(0)}
 #cam.on{display:block}
-.panel{position:fixed;inset:0;display:grid;place-items:center;background:rgba(11,22,36,.86);padding:24px;text-align:center}
+.panel{position:fixed;inset:0;display:flex;background:rgba(11,22,36,.86);padding:24px max(24px,env(safe-area-inset-right)) 24px max(24px,env(safe-area-inset-left));text-align:center;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;z-index:5}
+.card{margin:auto}
+@media(max-height:500px){.panel{padding-top:12px;padding-bottom:12px}h1{font-size:30px;margin-bottom:6px}.card p{margin-bottom:8px;font-size:15px}ol{margin-bottom:10px;font-size:15px}li{margin:2px 0}}
 .panel[hidden]{display:none}
-.card{max-width:640px}
+.card{max-width:640px;width:100%}
 h1{font-size:clamp(34px,6vw,56px);line-height:1.05;margin:0 0 10px;letter-spacing:-.01em}
 .card p{color:#c3d2df;margin:0 0 14px}
 ol{text-align:left;margin:0 auto 18px;max-width:30em;color:#dbe6ef;padding-left:1.3em}
@@ -43,7 +45,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--gold)}
     <h1>Stickhandling rush</h1>
     <p>Stickhandle the puck on your whiteboard to dodge defenders and grab gold pucks. Move left and right to switch lanes, and push forward or pull back to reach coins.</p>
     <ol>
-      <li>Put the phone on its stand, back camera looking at the board, and turn the phone sideways.</li>
+      <li>Turn Rotation Lock off, hold the phone sideways, then place it so the back camera sees the board.</li>
       <li>Open Control Center, tap <b>Screen Mirroring</b> and choose your Apple TV or Samsung TV.</li>
       <li>The first time, use <b>Camera setup</b> to mark the board and learn the puck.</li>
       <li>Tap <b>Play with camera</b>. The game starts when it sees the puck.</li>

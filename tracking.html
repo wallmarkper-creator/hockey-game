@@ -29,7 +29,9 @@ button.hot{background:var(--red);color:#fff}
 button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--red)}
 label{display:flex;align-items:center;gap:6px;font-size:14px}
 input[type=range]{width:110px}
-#start{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--bg);z-index:2;overflow:auto}
+#start{position:absolute;inset:0;display:flex;text-align:center;padding:16px;background:var(--bg);z-index:2;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#start>div{margin:auto}
+@media(max-height:500px){#start h1{font-size:26px;margin-bottom:6px}#start ol{margin-bottom:10px;font-size:15px}#bar{gap:6px}#bar button,#bar a.btn{min-height:40px;padding:0 10px;font-size:15px}}
 #start h1{font-size:34px;line-height:1.05;margin:0 0 12px}
 #start ol{text-align:left;max-width:30em;margin:0 auto 18px;color:#c9d6e2;padding-left:1.3em}
 #err{color:#ffb4b4}
