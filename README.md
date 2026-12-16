@@ -1,0 +1,5 @@
+# Hockey game
+
+A stickhandling game: the iPhone camera tracks a puck on a whiteboard and you dodge obstacles in three lanes, mirrored to the TV with AirPlay.
+
+- `tracking.html`: Step 1, puck tracking test.

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Puck tracking test</title>
+<style>
+:root{--bg:#0d1b2a;--ink:#f2f6fa;--ice:#cfe6f5;--red:#e63946;--blue:#2f80ed}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#stage{position:relative;flex:1;overflow:hidden;background:#000}
+video,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#ov{touch-action:none}
+#hud{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
+.pill{background:rgba(13,27,42,.78);padding:4px 10px;border-radius:999px;font-size:14px;font-variant-numeric:tabular-nums}
+#lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px}
+.lane{height:44px;border-radius:10px;background:#1b2f45;display:grid;place-items:center;font-weight:600;transition:background .08s}
+.lane.on{background:var(--red)}
+#bar{display:flex;gap:8px;padding:0 8px 8px;flex-wrap:wrap;align-items:center}
+button,select{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--ice);color:#0d1b2a;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--red)}
+label{display:flex;align-items:center;gap:6px;font-size:14px}
+input[type=range]{width:110px}
+#start{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--bg)}
+#start h1{font-size:34px;line-height:1.05;margin:0 0 12px}
+#start p{max-width:34em;margin:0 auto 18px;color:#b9c8d6}
+#err{color:#ffb4b4}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <video id="v" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div id="hud"><span class="pill" id="fps">– fps</span><span class="pill" id="pos">no puck</span><span class="pill" id="mode">Tracking: dark puck</span></div>
+    <div id="start">
+      <div>
+        <h1>Puck tracking test</h1>
+        <p>Put the phone on a stand so the back camera looks down at the whiteboard. Move a black puck around and the red ring should follow it. If your puck has a colour, tap it on screen to track that colour instead.</p>
+        <button id="go">Start camera</button>
+        <p id="err"></p>
+      </div>
+    </div>
+  </div>
+  <div id="lanes"><div class="lane" id="l0">Left</div><div class="lane" id="l1">Middle</div><div class="lane" id="l2">Right</div></div>
+  <div id="bar">
+    <button id="flip">Flip left/right</button>
+    <button id="dark">Track dark puck</button>
+    <label>Sensitivity <input id="sens" type="range" min="20" max="160" value="80"></label>
+    <label><input id="mask" type="checkbox"> Show mask</label>
+  </div>
+</div>
+<script>
+{
+const W=160,H=120;
+const v=document.getElementById('v'),ov=document.getElementById('ov'),ctx=ov.getContext('2d');
+const work=document.createElement('canvas');work.width=W;work.height=H;
+const wctx=work.getContext('2d',{willReadFrequently:true});
+const $=id=>document.getElementById(id);
+let flip=false,target=null,last=null,smooth=null,frames=0,t0=performance.now(),showMask=false,lane=-1;
+const labels=new Uint16Array(W*H),stack=new Int32Array(W*H),mask=new Uint8Array(W*H);
+
+$('go').onclick=async()=>{
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}}});
+    v.srcObject=s;await v.play();$('start').remove();
+    try{await navigator.wakeLock?.request('screen')}catch(e){}
+    loop();
+  }catch(e){$('err').textContent='Camera did not start: '+e.message+'. Open this page in Safari over https and allow camera access.'}
+};
+$('flip').onclick=()=>flip=!flip;
+$('dark').onclick=()=>{target=null;$('mode').textContent='Tracking: dark puck'};
+$('mask').onchange=e=>showMask=e.target.checked;
+
+// box where the video is drawn inside the overlay
+function box(){
+  const cw=ov.clientWidth,ch=ov.clientHeight,vr=v.videoWidth/v.videoHeight||4/3;
+  let w=cw,h=cw/vr;if(h>ch){h=ch;w=ch*vr}
+  return{x:(cw-w)/2,y:(ch-h)/2,w,h};
+}
+ov.addEventListener('pointerdown',e=>{
+  const b=box(),r=ov.getBoundingClientRect();
+  const px=Math.floor((e.clientX-r.left-b.x)/b.w*W),py=Math.floor((e.clientY-r.top-b.y)/b.h*H);
+  if(px<0||py<0||px>=W||py>=H)return;
+  const d=wctx.getImageData(0,0,W,H).data;let rs=0,gs=0,bs=0,n=0;
+  for(let y=py-2;y<=py+2;y++)for(let x=px-2;x<=px+2;x++){if(x<0||y<0||x>=W||y>=H)continue;const i=(y*W+x)*4;rs+=d[i];gs+=d[i+1];bs+=d[i+2];n++}
+  target=[rs/n,gs/n,bs/n];
+  $('mode').textContent='Tracking: tapped colour';
+});
+
+function loop(){
+  requestAnimationFrame(loop);
+  if(v.readyState<2)return;
+  wctx.drawImage(v,0,0,W,H);
+  const d=wctx.getImageData(0,0,W,H).data;
+  const sens=+$('sens').value;
+  // build mask
+  if(target){
+    const lim=sens*sens*1.2;
+    for(let i=0,p=0;p<W*H;i+=4,p++){const dr=d[i]-target[0],dg=d[i+1]-target[1],db=d[i+2]-target[2];mask[p]=dr*dr+dg*dg+db*db<lim?1:0}
+  }else{
+    // dark pixels relative to the average brightness of the board
+    let sum=0;for(let i=0;i<d.length;i+=4)sum+=d[i]+d[i+1]+d[i+2];
+    const avg=sum/(W*H*3),thr=avg*(sens/200);
+    for(let i=0,p=0;p<W*H;i+=4,p++)mask[p]=(d[i]+d[i+1]+d[i+2])/3<thr?1:0;
+  }
+  // connected blobs, pick the roundest puck-sized one near the last spot
+  labels.fill(0);let best=null,bestScore=-1e9,lab=0;
+  for(let p=0;p<W*H;p++){
+    if(!mask[p]||labels[p])continue;
+    lab++;let sp=0,n=0,sx=0,sy=0,x0=W,x1=0,y0=H,y1=0;stack[sp++]=p;labels[p]=lab;
+    while(sp){const q=stack[--sp],x=q%W,y=(q/W)|0;n++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      if(x>0&&mask[q-1]&&!labels[q-1]){labels[q-1]=lab;stack[sp++]=q-1}
+      if(x<W-1&&mask[q+1]&&!labels[q+1]){labels[q+1]=lab;stack[sp++]=q+1}
+      if(y>0&&mask[q-W]&&!labels[q-W]){labels[q-W]=lab;stack[sp++]=q-W}
+      if(y<H-1&&mask[q+W]&&!labels[q+W]){labels[q+W]=lab;stack[sp++]=q+W}}
+    if(n<6||n>W*H*0.15)continue;
+    const bw=x1-x0+1,bh=y1-y0+1,fill=n/(bw*bh),asp=Math.min(bw,bh)/Math.max(bw,bh);
+    const cx=sx/n,cy=sy/n;
+    let score=asp*2+(1-Math.abs(fill-0.78))*2+Math.min(n,200)/200;
+    if(last)score-=Math.hypot(cx-last.x,cy-last.y)/40;
+    if(score>bestScore){bestScore=score;best={x:cx,y:cy,r:Math.max(bw,bh)/2}}
+  }
+  last=best||last;
+  if(best){smooth=smooth?{x:smooth.x*0.4+best.x*0.6,y:smooth.y*0.4+best.y*0.6,r:best.r}:best}
+  draw(best);
+  // lane and readout
+  if(best){
+    let nx=smooth.x/W;if(flip)nx=1-nx;
+    const nl=nx<1/3?0:nx<2/3?1:2;
+    if(nl!==lane){lane=nl;for(let i=0;i<3;i++)$('l'+i).classList.toggle('on',i===lane)}
+    $('pos').textContent='x '+Math.round(nx*100)+'%  y '+Math.round(smooth.y/H*100)+'%';
+  }else{$('pos').textContent='no puck';if(lane!==-1){lane=-1;for(let i=0;i<3;i++)$('l'+i).classList.remove('on')}}
+  frames++;const now=performance.now();if(now-t0>500){$('fps').textContent=Math.round(frames*1000/(now-t0))+' fps';frames=0;t0=now}
+}
+
+function draw(best){
+  const dpr=devicePixelRatio||1,cw=ov.clientWidth,ch=ov.clientHeight;
+  if(ov.width!==cw*dpr||ov.height!==ch*dpr){ov.width=cw*dpr;ov.height=ch*dpr}
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cw,ch);
+  const b=box(),sx=b.w/W,sy=b.h/H;
+  if(showMask){ctx.fillStyle='rgba(47,128,237,.55)';for(let p=0;p<W*H;p++)if(mask[p])ctx.fillRect(b.x+(p%W)*sx,b.y+((p/W)|0)*sy,sx+.5,sy+.5)}
+  // lane guides
+  ctx.strokeStyle='rgba(255,255,255,.5)';ctx.setLineDash([8,8]);ctx.lineWidth=2;
+  for(const f of[1/3,2/3]){ctx.beginPath();ctx.moveTo(b.x+b.w*f,b.y);ctx.lineTo(b.x+b.w*f,b.y+b.h);ctx.stroke()}
+  ctx.setLineDash([]);
+  if(best&&smooth){ctx.strokeStyle='#e63946';ctx.lineWidth=4;ctx.beginPath();ctx.arc(b.x+smooth.x*sx,b.y+smooth.y*sy,Math.max(12,smooth.r*sx+6),0,7);ctx.stroke()}
+}
+}
+</script>
+</body>
+</html>
