@@ -21,10 +21,10 @@ function create(){
   const work=document.createElement('canvas');work.width=W;work.height=H;
   const wctx=work.getContext('2d',{willReadFrequently:true});
   const mask=new Uint8Array(N),labels=new Int32Array(N),stack=new Int32Array(N);
-  const inside=new Uint8Array(N),edge=new Uint8Array(N);
+  const inside=new Uint8Array(N),edge=new Uint8Array(N),bg=new Float32Array(N);let bgReady=false;
   const bu=new Float32Array(N),bv=new Float32Array(N),ba=new Float32Array(N); // board position and board area of each pixel
   const T={W,H,work,mask,inside,corners:null,color:store.get('color'),puck:store.get('puck'),sens:store.get('sens')||80,
-    last:null,lastSeen:0,pending:null,smooth:null,data:null,blobs:[]};
+    last:null,lastSeen:0,vel:{u:0,v:0},pred:null,pending:null,smooth:null,data:null,blobs:[]};
 
   T.setCorners=function(c,save=true){
     T.corners=c&&c.length===4?c:null;
@@ -40,6 +40,7 @@ function create(){
     }
     for(let p=0;p<N;p++){const x=p%W,y=(p/W)|0;
       edge[p]=inside[p]&&(x===0||y===0||x===W-1||y===H-1||!inside[p-1]||!inside[p+1]||!inside[p-W]||!inside[p+W])?1:0}
+    bgReady=false;
     if(save){store.set('corners',T.corners);store.set('cornersLand',T.corners?T.landscape():null)}
   };
   T.landscape=()=>innerWidth>innerHeight;
@@ -53,6 +54,15 @@ function create(){
     return n?[r/n,g/n,b/n]:null;
   };
 
+  // Starting guess of the empty board: the brightest value near each pixel, which wipes out
+  // the puck and other small dark things lying on the board when the camera starts.
+  const tmp=new Float32Array(N);
+  function initBg(d){
+    const R=8;
+    for(let p=0,i=0;p<N;p++,i+=4)bg[p]=(d[i]+d[i+1]+d[i+2])/3;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let m=0;for(let k=Math.max(0,x-R);k<=Math.min(W-1,x+R);k++){const q=y*W+k;if(inside[q]&&bg[q]>m)m=bg[q]}tmp[y*W+x]=m||bg[y*W+x]}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){let m=0;for(let k=Math.max(0,y-R);k<=Math.min(H-1,y+R);k++){const v=tmp[k*W+x];if(v>m)m=v}bg[y*W+x]=Math.max(20,m)}
+  }
   // Find dark (or puck-coloured) blobs inside the play area and describe their shape on the board.
   function findBlobs(){
     const d=T.data;
@@ -60,9 +70,16 @@ function create(){
       const c=T.color,lim=T.sens*T.sens*1.2;
       for(let i=0,p=0;p<N;i+=4,p++){if(!inside[p]){mask[p]=0;continue}const r=d[i]-c[0],g=d[i+1]-c[1],b=d[i+2]-c[2];mask[p]=r*r+g*g+b*b<lim?1:0}
     }else{
-      let s=0,n=0;for(let i=0,p=0;p<N;i+=4,p++)if(inside[p]){s+=d[i]+d[i+1]+d[i+2];n++}
-      const thr=s/(3*n||1)*(T.sens/200);
-      for(let i=0,p=0;p<N;i+=4,p++)mask[p]=inside[p]&&(d[i]+d[i+1]+d[i+2])/3<thr?1:0;
+      // compare each pixel with how bright the empty board is at that spot, so shadows and
+      // uneven light don't count as dark, only things much darker than the board itself
+      const ratio=T.sens/145;
+      if(!bgReady){initBg(d);bgReady=true}
+      for(let i=0,p=0;p<N;i+=4,p++){
+        if(!inside[p]){mask[p]=0;continue}
+        const l=(d[i]+d[i+1]+d[i+2])/3,dark=l<bg[p]*ratio;mask[p]=dark?1:0;
+        if(!dark)bg[p]+=(l-bg[p])*(l>bg[p]?.3:.02);
+        if(bg[p]<20)bg[p]=20;
+      }
     }
     labels.fill(0);const blobs=[];let lab=0;
     for(let p=0;p<N;p++){
@@ -85,13 +102,14 @@ function create(){
     return blobs;
   }
 
-  function rate(b){
+  function rate(b,near){
     const p=T.puck;
-    // the stick, feet and shadows are long, large or come in over the edge of the board
+    // the stick, feet and shadows are long, large or come in over the edge of the board.
+    // Close to where the puck should be, allow the stretched shape a fast puck gets from motion blur.
     if(p){
       const ratio=b.area/p.area;
-      if(ratio<.35||ratio>1.9)return null;
-      if(b.elong>Math.max(1.6,p.elong*1.45))return null;
+      if(ratio<.3||ratio>(near?2.6:1.9))return null;
+      if(b.elong>Math.max(1.6,p.elong*1.45)*(near?1.8:1))return null;
       if(b.touch>0&&ratio>1.3)return null;
       let s=3-Math.abs(Math.log(ratio))*2-(b.elong-p.elong)*1.5;
       return s;
@@ -108,9 +126,13 @@ function create(){
     T.data=wctx.getImageData(0,0,W,H).data;
     const blobs=findBlobs();T.blobs=blobs;
     const now=performance.now();let best=null,bs=-1e9;
+    // where the puck should be now, from its last position and speed
+    const live=T.last&&now-T.lastSeen<500,dt=live?Math.min(150,now-T.lastSeen):0;
+    T.pred=live?{u:T.last.u+T.vel.u*dt,v:T.last.v+T.vel.v*dt}:null;
     for(const b of blobs){
-      let s=rate(b);if(s==null)continue;
-      if(T.last&&now-T.lastSeen<500)s-=Math.hypot(b.u-T.last.u,b.v-T.last.v)*6;
+      const dist=T.pred?Math.hypot(b.u-T.pred.u,b.v-T.pred.v):1;
+      let s=rate(b,dist<.12);if(s==null){b.rejected=true;continue}
+      if(T.pred)s-=dist*6;
       if(s>bs){bs=s;best=b}
     }
     if(best){
@@ -124,6 +146,7 @@ function create(){
     if(best){
       const recent=T.smooth&&now-T.lastSeen<600;
       T.smooth=recent?{u:T.smooth.u*.35+best.u*.65,v:T.smooth.v*.35+best.v*.65}:{u:best.u,v:best.v};
+      if(T.last&&now-T.lastSeen<200){const k=Math.max(1,now-T.lastSeen);T.vel={u:T.vel.u*.5+(best.u-T.last.u)/k*.5,v:T.vel.v*.5+(best.v-T.last.v)/k*.5}}else T.vel={u:0,v:0};
       T.pending=null;T.last=best;T.lastSeen=now;
     }
     return T.result(best);
@@ -140,6 +163,7 @@ function create(){
     const b=c[0];T.puck={area:b.area,elong:b.elong};store.set('puck',T.puck);T.last=b;T.lastSeen=performance.now();T.smooth={u:b.u,v:b.v};return true;
   };
   T.forget=function(){T.puck=null;store.set('puck',null)};
+  T.resetBoard=function(){bgReady=false};
 
   T.setCorners(store.get('corners'),false);
   return T;

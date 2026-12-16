@@ -11,7 +11,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
 #c{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
-#cam{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px;width:22vw;max-width:220px;border-radius:10px;border:2px solid rgba(255,255,255,.6);display:none;transform:translateZ(0)}
+#cam{position:fixed;left:max(10px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top));width:26vw;max-width:300px;background:#000;border-radius:10px;border:2px solid rgba(255,255,255,.6);display:none;transform:translateZ(0)}
 #cam.on{display:block}
 .panel{position:fixed;inset:0;display:flex;background:rgba(11,22,36,.86);padding:24px max(24px,env(safe-area-inset-right)) 24px max(24px,env(safe-area-inset-left));text-align:center;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;z-index:5}
 .card{margin:auto}
@@ -29,7 +29,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--gold)}
 #msg{color:#ffb4b4;min-height:1.4em}
 #rot{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#0b1624;z-index:9;font-size:22px;font-weight:700}
 @media(orientation:portrait){#rot{display:grid}}
-#tbar{position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));display:flex;gap:8px}
+#tbar{position:fixed;bottom:max(8px,env(safe-area-inset-bottom));left:max(8px,env(safe-area-inset-left));display:flex;gap:8px}
 #tbar button{min-height:40px;font-size:14px;padding:0 12px;background:rgba(207,230,245,.85)}
 </style>
 </head>
@@ -38,7 +38,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--gold)}
 <div id="rot"><div>Turn the phone sideways<br><span style="font-size:16px;font-weight:400;color:#c3d2df">so the game fills the TV. Check that Rotation Lock is off in Control Center.</span></div></div>
 <video id="v" playsinline muted style="position:fixed;width:2px;height:2px;opacity:0;pointer-events:none"></video>
 <canvas id="cam"></canvas>
-<div id="tbar"><button id="pause">Pause</button><button id="camBtn">Camera view</button></div>
+<div id="tbar"><button id="pause">Pause</button><button id="camBtn">Dev view</button></div>
 
 <div class="panel" id="startP">
   <div class="card">
@@ -83,14 +83,26 @@ const v=$('v'),T=PuckTracker.create();
 let camOn=false;
 const input={u:.5,v:.5,ok:false};
 $('areaNote').textContent=!T.areaFits()?'The play area was marked with the phone turned the other way. Open Camera setup with the phone sideways and mark it again.':!T.corners?'Set up the camera first: tap Camera setup to mark the board and learn the puck.':!T.puck?'Tip: tap Camera setup and Learn puck so the stick and feet are ignored.':'Camera setup is saved on this phone.';
+let fr=0,ft0=performance.now(),fps=0;
+// dev view: what the camera sees, what counts as dark, what was ignored and what was chosen
+function drawDev(r){
+  const cc=$('cam'),x=cc.getContext('2d'),S=2,W=T.W,H=T.H;
+  if(cc.width!==W*S){cc.width=W*S;cc.height=H*S}
+  x.drawImage(T.work,0,0,W*S,H*S);
+  x.fillStyle='rgba(47,128,237,.6)';
+  for(let p=0;p<W*H;p++)if(T.mask[p])x.fillRect((p%W)*S,((p/W)|0)*S,S,S);
+  if(T.corners){x.strokeStyle='#ffd166';x.lineWidth=2;x.beginPath();T.corners.forEach((p,i)=>{const X=p[0]*W*S,Y=p[1]*H*S;i?x.lineTo(X,Y):x.moveTo(X,Y)});x.closePath();x.stroke()}
+  x.strokeStyle='rgba(255,255,255,.85)';x.lineWidth=2;
+  for(const o of T.blobs){if(o===r.blob)continue;const X=o.x*S,Y=o.y*S;x.beginPath();x.moveTo(X-5,Y-5);x.lineTo(X+5,Y+5);x.moveTo(X+5,Y-5);x.lineTo(X-5,Y+5);x.stroke()}
+  if(r.blob){x.strokeStyle=r.fresh?'#e63946':'#ffb4b4';x.lineWidth=4;x.beginPath();x.arc(r.blob.x*S,r.blob.y*S,Math.max(10,Math.sqrt(r.blob.n/Math.PI)*S+5),0,7);x.stroke()}
+  x.fillStyle='rgba(0,0,0,.6)';x.fillRect(0,0,W*S,22);x.fillStyle='#fff';x.font='bold 14px -apple-system,system-ui,sans-serif';x.textBaseline='middle';
+  x.fillText(fps+' fps · '+(r.fresh?'locked':r.ok?'holding':'lost')+' · '+(T.puck?'puck learned':'puck not learned'),6,11);
+}
 function track(){
   const r=T.process(v);
   input.ok=r.ok;if(r.ok){input.u=r.u;input.v=r.v}
-  if($('cam').classList.contains('on')){
-    const cc=$('cam'),x=cc.getContext('2d');cc.width=T.W*2;cc.height=T.H*2;x.drawImage(T.work,0,0,T.W*2,T.H*2);
-    if(T.corners){x.strokeStyle='#ffd166';x.lineWidth=2;x.beginPath();T.corners.forEach((p,i)=>{const X=p[0]*T.W*2,Y=p[1]*T.H*2;i?x.lineTo(X,Y):x.moveTo(X,Y)});x.closePath();x.stroke()}
-    if(r.blob){x.strokeStyle='#e63946';x.lineWidth=4;x.beginPath();x.arc(r.blob.x*2,r.blob.y*2,12,0,7);x.stroke()}
-  }
+  if($('cam').classList.contains('on'))drawDev(r);
+  fr++;const now=performance.now();if(now-ft0>500){fps=Math.round(fr*1000/(now-ft0));fr=0;ft0=now}
 }
 
 /* finger and keyboard control for playing without the camera */
@@ -274,7 +286,8 @@ $('playTouch').onclick=()=>start(false);
 $('again').onclick=()=>reset();
 $('menu').onclick=()=>{state='menu';$('overP').hidden=true;$('startP').hidden=false};
 $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause'};
-$('camBtn').onclick=()=>$('cam').classList.toggle('on');
+$('camBtn').onclick=()=>{const on=$('cam').classList.toggle('on');PuckTracker.store.set('dev',on)};
+if(PuckTracker.store.get('dev'))$('cam').classList.add('on');
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play'){paused=true;$('pause').textContent='Resume'}});
 }
 </script>
