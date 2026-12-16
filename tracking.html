@@ -4,33 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Puck tracking test</title>
+<title>Puck tracking setup</title>
 <style>
-:root{--bg:#0d1b2a;--ink:#f2f6fa;--ice:#cfe6f5;--red:#e63946;--blue:#2f80ed}
+:root{--bg:#0d1b2a;--ink:#f2f6fa;--ice:#cfe6f5;--red:#e63946;--gold:#ffd166}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
 #wrap{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #main{flex:1;display:flex;gap:8px;padding:8px;min-height:0}
 @media(orientation:portrait){#main{flex-direction:column}}
 #stage{position:relative;flex:2;overflow:hidden;background:#000;border-radius:12px;min-height:0}
-#side{flex:1;display:flex;flex-direction:column;gap:6px;min-height:0;min-width:0}
+#side{flex:1;display:flex;flex-direction:column;gap:6px;min-height:0}
 video,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #ov{touch-action:none}
 #map{flex:1;width:100%;min-height:90px;border-radius:12px;background:#f4f8fb}
 #hud{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none}
 .pill{background:rgba(13,27,42,.8);padding:4px 10px;border-radius:999px;font-size:14px;font-variant-numeric:tabular-nums}
+.pill.ok{background:#1f7a4d}.pill.no{background:#9b2c35}
 #tip{position:absolute;bottom:10px;left:10px;right:10px;text-align:center;background:var(--red);color:#fff;font-weight:700;padding:10px;border-radius:10px;pointer-events:none}
 #tip:empty{display:none}
 #read{font-size:15px;font-variant-numeric:tabular-nums}
 #bar{display:flex;gap:8px;padding:0 8px 8px;flex-wrap:wrap;align-items:center}
-button{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--ice);color:#0d1b2a;font-weight:600}
+button,a.btn{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--ice);color:#0d1b2a;font-weight:600;text-decoration:none;display:inline-flex;align-items:center}
 button.hot{background:var(--red);color:#fff}
-button:focus-visible,input:focus-visible{outline:3px solid var(--red)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--red)}
 label{display:flex;align-items:center;gap:6px;font-size:14px}
 input[type=range]{width:110px}
-#start{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--bg);z-index:2}
+#start{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:var(--bg);z-index:2;overflow:auto}
 #start h1{font-size:34px;line-height:1.05;margin:0 0 12px}
-#start p{max-width:34em;margin:0 auto 18px;color:#b9c8d6}
+#start ol{text-align:left;max-width:30em;margin:0 auto 18px;color:#c9d6e2;padding-left:1.3em}
 #err{color:#ffb4b4}
 </style>
 </head>
@@ -40,12 +41,17 @@ input[type=range]{width:110px}
     <div id="stage">
       <video id="v" playsinline muted></video>
       <canvas id="ov"></canvas>
-      <div id="hud"><span class="pill" id="fps">– fps</span><span class="pill" id="mode">Tracking: dark puck</span><span class="pill" id="area">Play area: whole view</span></div>
+      <div id="hud"><span class="pill" id="fps">– fps</span><span class="pill" id="mode"></span><span class="pill" id="area"></span><span class="pill" id="pk"></span></div>
       <div id="tip"></div>
       <div id="start">
         <div>
-          <h1>Puck tracking test</h1>
-          <p>Put the phone on a stand so the back camera sees the whiteboard. Tap Set play area and tap the board's four corners. Then move the puck: the board map shows where it is, left to right and forward to back.</p>
+          <h1>Puck tracking setup</h1>
+          <ol>
+            <li>Put the phone on its stand so the back camera sees the whole whiteboard.</li>
+            <li>Tap <b>Set play area</b> and tap the board's four corners.</li>
+            <li>Put only the puck on the board (no stick) and tap <b>Learn puck</b>.</li>
+            <li>Stickhandle and check that the red ring stays on the puck.</li>
+          </ol>
           <button id="go">Start camera</button>
           <p id="err"></p>
         </div>
@@ -58,44 +64,29 @@ input[type=range]{width:110px}
   </div>
   <div id="bar">
     <button id="cal">Set play area</button>
-    <button id="clr">Clear area</button>
-    <button id="dark">Track dark puck</button>
-    <label>Sensitivity <input id="sens" type="range" min="20" max="160" value="80"></label>
-    <label><input id="mask" type="checkbox"> Show mask</label>
+    <button id="learn">Learn puck</button>
+    <button id="dark">Dark puck</button>
+    <label>Sensitivity <input id="sens" type="range" min="20" max="160"></label>
+    <label><input id="mask" type="checkbox"> Show what it sees</label>
+    <a class="btn" href="game.html">Play</a>
   </div>
 </div>
+<script src="tracker.js"></script>
 <script>
 {
-const W=160,H=120,N=W*H;
 const $=id=>document.getElementById(id);
+const T=PuckTracker.create(),W=T.W,H=T.H;
 const v=$('v'),ov=$('ov'),ctx=ov.getContext('2d'),map=$('map'),mctx=map.getContext('2d');
-const work=document.createElement('canvas');work.width=W;work.height=H;
-const wctx=work.getContext('2d',{willReadFrequently:true});
-const labels=new Uint16Array(N),stack=new Int32Array(N),mask=new Uint8Array(N),inside=new Uint8Array(N).fill(1);
 const STEPS=['far left corner (away from you)','far right corner','near right corner (closest to you)','near left corner'];
-let target=null,last=null,smooth=null,frames=0,t0=performance.now(),showMask=false;
-let corners=null,Hm=null,calib=null;
+let calib=null,showMask=false,frames=0,t0=performance.now(),res=null;
+$('sens').value=T.sens;
 
-// image (work px) -> board (u 0..1 left to right, v 0..1 far to near)
-function solveH(src,dst){
-  const A=[],b=[];
-  for(let i=0;i<4;i++){const[x,y]=src[i],[u,w]=dst[i];
-    A.push([x,y,1,0,0,0,-u*x,-u*y]);b.push(u);A.push([0,0,0,x,y,1,-w*x,-w*y]);b.push(w)}
-  for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
-    [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
-    for(let r=0;r<8;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<8;k++)A[r][k]-=f*A[c][k];b[r]-=f*b[c]}}
-  return b.map((x,i)=>x/A[i][i]);
+function status(){
+  $('mode').textContent=T.color?'Puck: tapped colour':'Puck: dark';
+  $('area').textContent=T.corners?'Play area set':'No play area';$('area').className='pill '+(T.corners?'ok':'no');
+  $('pk').textContent=T.puck?'Puck learned':'Puck not learned';$('pk').className='pill '+(T.puck?'ok':'no');
 }
-function toBoard(x,y){const h=Hm,d=h[6]*x+h[7]*y+1;return{u:(h[0]*x+h[1]*y+h[2])/d,v:(h[3]*x+h[4]*y+h[5])/d}}
-function setCorners(c){
-  corners=c;
-  if(!c){Hm=null;inside.fill(1);$('area').textContent='Play area: whole view';return}
-  Hm=solveH(c.map(p=>[p[0]*W,p[1]*H]),[[0,0],[1,0],[1,1],[0,1]]);
-  for(let p=0;p<N;p++){const b=toBoard(p%W+.5,((p/W)|0)+.5);inside[p]=b.u>-.03&&b.u<1.03&&b.v>-.03&&b.v<1.03?1:0}
-  $('area').textContent='Play area: set';
-  try{localStorage.setItem('hockey.corners',JSON.stringify(c))}catch(e){}
-}
-try{const s=JSON.parse(localStorage.getItem('hockey.corners'));if(s&&s.length===4)setCorners(s)}catch(e){}
+status();
 
 $('go').onclick=async()=>{
   try{
@@ -106,9 +97,14 @@ $('go').onclick=async()=>{
   }catch(e){$('err').textContent='Camera did not start: '+e.message+'. Open this page in Safari and allow camera access.'}
 };
 $('cal').onclick=()=>{calib=[];$('cal').classList.add('hot');$('tip').textContent='Tap the '+STEPS[0]};
-$('clr').onclick=()=>{calib=null;$('cal').classList.remove('hot');$('tip').textContent='';setCorners(null);try{localStorage.removeItem('hockey.corners')}catch(e){}};
-$('dark').onclick=()=>{target=null;$('mode').textContent='Tracking: dark puck'};
+$('learn').onclick=()=>{
+  const ok=T.learn();status();
+  flash(ok?'Puck learned. Now try it with the stick.':'No puck found. Put only the puck inside the play area and try again, or adjust Sensitivity.');
+};
+$('dark').onclick=()=>{T.setColor(null);status();flash('Tracking a dark puck. Tap Learn puck again.')};
+$('sens').oninput=e=>T.setSens(+e.target.value);
 $('mask').onchange=e=>showMask=e.target.checked;
+let ft=0;function flash(m){$('tip').textContent=m;clearTimeout(ft);ft=setTimeout(()=>{if(!calib)$('tip').textContent=''},3500)}
 
 function box(){
   const cw=ov.clientWidth,ch=ov.clientHeight,vr=v.videoWidth/v.videoHeight||4/3;
@@ -122,78 +118,45 @@ ov.addEventListener('pointerdown',e=>{
   if(calib){
     calib.push([nx,ny]);
     if(calib.length<4){$('tip').textContent='Tap the '+STEPS[calib.length];return}
-    setCorners(calib);calib=null;$('cal').classList.remove('hot');$('tip').textContent='';return;
+    T.setCorners(calib);calib=null;$('cal').classList.remove('hot');status();flash('Play area saved. Now put the puck on the board and tap Learn puck.');return;
   }
-  const px=Math.floor(nx*W),py=Math.floor(ny*H),d=wctx.getImageData(0,0,W,H).data;let rs=0,gs=0,bs=0,n=0;
-  for(let y=py-2;y<=py+2;y++)for(let x=px-2;x<=px+2;x++){if(x<0||y<0||x>=W||y>=H)continue;const i=(y*W+x)*4;rs+=d[i];gs+=d[i+1];bs+=d[i+2];n++}
-  target=[rs/n,gs/n,bs/n];$('mode').textContent='Tracking: tapped colour';
+  const c=T.colorAt(nx,ny);if(!c)return;
+  T.setColor(c);status();flash('Tracking that colour. Tap Learn puck with only the puck on the board.');
 });
 
 function loop(){
   requestAnimationFrame(loop);
-  if(v.readyState<2)return;
-  wctx.drawImage(v,0,0,W,H);
-  const d=wctx.getImageData(0,0,W,H).data,sens=+$('sens').value;
-  if(target){
-    const lim=sens*sens*1.2;
-    for(let i=0,p=0;p<N;i+=4,p++){if(!inside[p]){mask[p]=0;continue}const dr=d[i]-target[0],dg=d[i+1]-target[1],db=d[i+2]-target[2];mask[p]=dr*dr+dg*dg+db*db<lim?1:0}
-  }else{
-    // dark compared with the average brightness of the play area
-    let sum=0,cnt=0;for(let i=0,p=0;p<N;i+=4,p++)if(inside[p]){sum+=d[i]+d[i+1]+d[i+2];cnt++}
-    const thr=sum/(cnt*3||1)*(sens/200);
-    for(let i=0,p=0;p<N;i+=4,p++)mask[p]=inside[p]&&(d[i]+d[i+1]+d[i+2])/3<thr?1:0;
-  }
-  labels.fill(0);let best=null,bestScore=-1e9,lab=0;
-  for(let p=0;p<N;p++){
-    if(!mask[p]||labels[p])continue;
-    lab++;let sp=0,n=0,sx=0,sy=0,x0=W,x1=0,y0=H,y1=0;stack[sp++]=p;labels[p]=lab;
-    while(sp){const q=stack[--sp],x=q%W,y=(q/W)|0;n++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
-      if(x>0&&mask[q-1]&&!labels[q-1]){labels[q-1]=lab;stack[sp++]=q-1}
-      if(x<W-1&&mask[q+1]&&!labels[q+1]){labels[q+1]=lab;stack[sp++]=q+1}
-      if(y>0&&mask[q-W]&&!labels[q-W]){labels[q-W]=lab;stack[sp++]=q-W}
-      if(y<H-1&&mask[q+W]&&!labels[q+W]){labels[q+W]=lab;stack[sp++]=q+W}}
-    if(n<6||n>N*0.15)continue;
-    const bw=x1-x0+1,bh=y1-y0+1,fill=n/(bw*bh),asp=Math.min(bw,bh)/Math.max(bw,bh),cx=sx/n+.5,cy=sy/n+.5;
-    let score=asp*2+(1-Math.abs(fill-0.78))*2+Math.min(n,200)/200;
-    if(last)score-=Math.hypot(cx-last.x,cy-last.y)/40;
-    if(score>bestScore){bestScore=score;best={x:cx,y:cy,r:Math.max(bw,bh)/2}}
-  }
-  last=best||last;
-  if(best)smooth=smooth?{x:smooth.x*0.4+best.x*0.6,y:smooth.y*0.4+best.y*0.6,r:best.r}:best;
-  let pos=null;
-  if(best){pos=Hm?toBoard(smooth.x,smooth.y):{u:smooth.x/W,v:smooth.y/H};pos.u=Math.min(1,Math.max(0,pos.u));pos.v=Math.min(1,Math.max(0,pos.v))}
-  draw(best);drawMap(pos);
-  $('read').textContent=pos?'Side to side '+Math.round(pos.u*100)+'% · Forward/back '+Math.round((1-pos.v)*100)+'% forward':'No puck';
+  res=T.process(v);
+  draw();drawMap();
+  $('read').textContent=res.ok?'Side to side '+Math.round(res.u*100)+'% · '+Math.round((1-res.v)*100)+'% forward':'No puck';
   frames++;const now=performance.now();if(now-t0>500){$('fps').textContent=Math.round(frames*1000/(now-t0))+' fps';frames=0;t0=now}
 }
-
-function fit(c){const dpr=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==w*dpr||c.height!==h*dpr){c.width=w*dpr;c.height=h*dpr}c.getContext('2d').setTransform(dpr,0,0,dpr,0,0);return[w,h]}
-function draw(best){
+function fit(c){const d=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==w*d||c.height!==h*d){c.width=w*d;c.height=h*d}c.getContext('2d').setTransform(d,0,0,d,0,0);return[w,h]}
+function draw(){
   const[cw,ch]=fit(ov);ctx.clearRect(0,0,cw,ch);
   const b=box(),sx=b.w/W,sy=b.h/H,P=p=>[b.x+p[0]*b.w,b.y+p[1]*b.h];
-  if(showMask){ctx.fillStyle='rgba(47,128,237,.55)';for(let p=0;p<N;p++)if(mask[p])ctx.fillRect(b.x+(p%W)*sx,b.y+((p/W)|0)*sy,sx+.5,sy+.5)}
-  const poly=calib||corners;
+  if(showMask){ctx.fillStyle='rgba(47,128,237,.55)';for(let p=0;p<W*H;p++)if(T.mask[p])ctx.fillRect(b.x+(p%W)*sx,b.y+((p/W)|0)*sy,sx+.5,sy+.5)}
+  const poly=calib||T.corners;
   if(poly&&poly.length){
     ctx.strokeStyle='#ffd166';ctx.fillStyle='#ffd166';ctx.lineWidth=3;ctx.beginPath();
     poly.forEach((p,i)=>{const[x,y]=P(p);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});
     if(poly.length===4)ctx.closePath();ctx.stroke();
     poly.forEach(p=>{const[x,y]=P(p);ctx.beginPath();ctx.arc(x,y,7,0,7);ctx.fill()});
   }
-  if(best&&smooth){ctx.strokeStyle='#e63946';ctx.lineWidth=4;ctx.beginPath();ctx.arc(b.x+smooth.x*sx,b.y+smooth.y*sy,Math.max(12,smooth.r*sx+6),0,7);ctx.stroke()}
+  // ignored dark things get a grey cross, the puck gets the red ring
+  if(showMask){ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;
+    for(const o of T.blobs){if(res&&res.blob===o)continue;const x=b.x+o.x*sx,y=b.y+o.y*sy;ctx.beginPath();ctx.moveTo(x-6,y-6);ctx.lineTo(x+6,y+6);ctx.moveTo(x+6,y-6);ctx.lineTo(x-6,y+6);ctx.stroke()}}
+  if(res&&res.blob){const o=res.blob;ctx.strokeStyle=res.fresh?'#e63946':'#ffb4b4';ctx.lineWidth=4;ctx.beginPath();ctx.arc(b.x+o.x*sx,b.y+o.y*sy,Math.max(14,Math.sqrt(o.n/Math.PI)*sx+6),0,7);ctx.stroke()}
 }
-function drawMap(pos){
+function drawMap(){
   const[w,h]=fit(map);mctx.clearRect(0,0,w,h);
-  // board drawn as seen from the player: far edge at the top
-  const m=12,bw=Math.min(w-2*m,(h-2*m)*1.5),bh=bw/1.5,x0=(w-bw)/2,y0=(h-bh)/2;
-  const lane=pos?(pos.u<1/3?0:pos.u<2/3?1:2):-1,row=pos?(pos.v<1/3?0:pos.v<2/3?1:2):-1;
-  for(let r=0;r<3;r++)for(let c=0;c<3;c++){
-    mctx.fillStyle=c===lane?(r===row?'#e63946':'#f8c9cd'):'#ffffff';
-    mctx.fillRect(x0+c*bw/3+2,y0+r*bh/3+2,bw/3-4,bh/3-4);
-  }
+  const m=14,bw=Math.min(w-2*m,(h-2*m)*1.5),bh=bw/1.5,x0=(w-bw)/2,y0=(h-bh)/2;
+  const ok=res&&res.ok,lane=ok?(res.u<1/3?0:res.u<2/3?1:2):-1,row=ok?(res.v<1/3?0:res.v<2/3?1:2):-1;
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++){mctx.fillStyle=c===lane?(r===row?'#e63946':'#f8c9cd'):'#fff';mctx.fillRect(x0+c*bw/3+2,y0+r*bh/3+2,bw/3-4,bh/3-4)}
   mctx.strokeStyle='#0d1b2a';mctx.lineWidth=2;mctx.strokeRect(x0,y0,bw,bh);
   mctx.fillStyle='#5b6b7a';mctx.font='12px -apple-system,system-ui,sans-serif';mctx.textAlign='center';
-  mctx.fillText('Far side',w/2,y0-2>10?y0-2:12);mctx.fillText('You',w/2,Math.min(h-2,y0+bh+12));
-  if(pos){mctx.fillStyle='#0d1b2a';mctx.beginPath();mctx.arc(x0+pos.u*bw,y0+pos.v*bh,Math.max(6,bw/30),0,7);mctx.fill()}
+  mctx.fillText('Far side',w/2,Math.max(11,y0-3));mctx.fillText('You',w/2,Math.min(h-2,y0+bh+12));
+  if(ok){mctx.fillStyle='#0d1b2a';mctx.beginPath();mctx.arc(x0+res.u*bw,y0+res.v*bh,Math.max(6,bw/30),0,7);mctx.fill()}
 }
 }
 </script>
