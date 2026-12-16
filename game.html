@@ -25,12 +25,15 @@ button,a.btn{font:inherit;font-size:17px;min-height:48px;padding:0 20px;border-r
 button.go{background:var(--red);color:#fff}
 button:focus-visible,a:focus-visible{outline:3px solid var(--gold)}
 #msg{color:#ffb4b4;min-height:1.4em}
+#rot{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;background:#0b1624;z-index:9;font-size:22px;font-weight:700}
+@media(orientation:portrait){#rot{display:grid}}
 #tbar{position:fixed;top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));display:flex;gap:8px}
 #tbar button{min-height:40px;font-size:14px;padding:0 12px;background:rgba(207,230,245,.85)}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="rot"><div>Turn the phone sideways<br><span style="font-size:16px;font-weight:400;color:#c3d2df">so the game fills the TV. Check that Rotation Lock is off in Control Center.</span></div></div>
 <video id="v" playsinline muted style="position:fixed;width:2px;height:2px;opacity:0;pointer-events:none"></video>
 <canvas id="cam"></canvas>
 <div id="tbar"><button id="pause">Pause</button><button id="camBtn">Camera view</button></div>
