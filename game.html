@@ -80,7 +80,7 @@ addEventListener('resize',resize);resize();
 const v=$('v'),T=PuckTracker.create();
 let camOn=false;
 const input={u:.5,v:.5,ok:false};
-$('areaNote').textContent=!T.corners?'Set up the camera first: tap Camera setup to mark the board and learn the puck.':!T.puck?'Tip: tap Camera setup and Learn puck so the stick and feet are ignored.':'Camera setup is saved on this phone.';
+$('areaNote').textContent=!T.areaFits()?'The play area was marked with the phone turned the other way. Open Camera setup with the phone sideways and mark it again.':!T.corners?'Set up the camera first: tap Camera setup to mark the board and learn the puck.':!T.puck?'Tip: tap Camera setup and Learn puck so the stick and feet are ignored.':'Camera setup is saved on this phone.';
 function track(){
   const r=T.process(v);
   input.ok=r.ok;if(r.ok){input.u=r.u;input.v=r.v}

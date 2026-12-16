@@ -40,8 +40,11 @@ function create(){
     }
     for(let p=0;p<N;p++){const x=p%W,y=(p/W)|0;
       edge[p]=inside[p]&&(x===0||y===0||x===W-1||y===H-1||!inside[p-1]||!inside[p+1]||!inside[p-W]||!inside[p+W])?1:0}
-    if(save)store.set('corners',T.corners);
+    if(save){store.set('corners',T.corners);store.set('cornersLand',T.corners?T.landscape():null)}
   };
+  T.landscape=()=>innerWidth>innerHeight;
+  // the camera image turns with the screen, so a play area marked in the other orientation no longer fits
+  T.areaFits=()=>!T.corners||store.get('cornersLand')==null||store.get('cornersLand')===T.landscape();
   T.setColor=function(rgb){T.color=rgb;store.set('color',rgb);T.puck=null;store.set('puck',null)};
   T.setSens=function(s){T.sens=s;store.set('sens',s)};
   T.colorAt=function(nx,ny){

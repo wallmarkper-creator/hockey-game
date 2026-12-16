@@ -83,7 +83,8 @@ $('sens').value=T.sens;
 
 function status(){
   $('mode').textContent=T.color?'Puck: tapped colour':'Puck: dark';
-  $('area').textContent=T.corners?'Play area set':'No play area';$('area').className='pill '+(T.corners?'ok':'no');
+  const fits=T.areaFits();
+  $('area').textContent=!T.corners?'No play area':fits?'Play area set':'Play area marked in other orientation: set it again';$('area').className='pill '+(T.corners&&fits?'ok':'no');
   $('pk').textContent=T.puck?'Puck learned':'Puck not learned';$('pk').className='pill '+(T.puck?'ok':'no');
 }
 status();
@@ -124,6 +125,7 @@ ov.addEventListener('pointerdown',e=>{
   T.setColor(c);status();flash('Tracking that colour. Tap Learn puck with only the puck on the board.');
 });
 
+addEventListener('resize',status);
 function loop(){
   requestAnimationFrame(loop);
   res=T.process(v);
